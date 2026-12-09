@@ -566,6 +566,28 @@ class Desktop:
             window_control.MoveWindow(x, y, width, height)
             return (f"{target_window.name} resized to {width}x{height} at {x},{y}.", 0)
 
+    def _launch_app_and_wait(self, name: str) -> tuple[str, int]:
+        """Launch *name* and wait for its window, returning ``(response, status)``."""
+        response, status, pid = self.launch_app(name)
+        if status != 0:
+            return response, status
+
+        # Smart wait using UIA Exists (avoids manual Python loops)
+        launched = False
+        if pid > 0:
+            if uia.WindowControl(ProcessId=pid).Exists(maxSearchSeconds=10):
+                launched = True
+
+        if not launched:
+            # Fallback: Regex search for the window title
+            safe_name = re.escape(name)
+            if uia.WindowControl(RegexName=f"(?i).*{safe_name}.*").Exists(maxSearchSeconds=10):
+                launched = True
+
+        if launched:
+            return f"{name.title()} launched.", 0
+        return f"Launching {name.title()} sent, but window not detected yet.", 0
+
     def app(
         self,
         mode: Literal["launch", "switch", "resize"],
@@ -575,27 +597,10 @@ class Desktop:
     ):
         match mode:
             case "launch":
-                response, status, pid = self.launch_app(name)
+                response, status = self._launch_app_and_wait(name)
                 if status != 0:
                     return response
-
-                # Smart wait using UIA Exists (avoids manual Python loops)
-                launched = False
-                if pid > 0:
-                    if uia.WindowControl(ProcessId=pid).Exists(maxSearchSeconds=10):
-                        launched = True
-
-                if not launched:
-                    # Fallback: Regex search for the window title
-                    safe_name = re.escape(name)
-                    if uia.WindowControl(RegexName=f"(?i).*{safe_name}.*").Exists(
-                        maxSearchSeconds=10
-                    ):
-                        launched = True
-
-                if launched:
-                    return f"{name.title()} launched."
-                return f"Launching {name.title()} sent, but window not detected yet."
+                return response
             case "resize":
                 response, status = self.resize_app(name=name, size=size, loc=loc)
                 if status != 0:
@@ -608,6 +613,28 @@ class Desktop:
                     raise ValueError(response)
                 else:
                     return response
+
+    def app_with_status(
+        self,
+        mode: Literal["launch", "switch", "resize"],
+        name: str | None = None,
+        loc: tuple[int, int] | None = None,
+        size: tuple[int, int] | None = None,
+    ) -> tuple[str, int]:
+        """Run an app action and return ``(response, status)``.
+
+        The CLI uses the status to exit nonzero when launching, switching, or
+        resizing fails. ``app()`` keeps its historical string-or-raise contract
+        for the MCP tool.
+        """
+        match mode:
+            case "launch":
+                return self._launch_app_and_wait(name)
+            case "resize":
+                return self.resize_app(name=name, size=size, loc=loc)
+            case "switch":
+                return self.switch_app(name)
+        raise ValueError(f"Unsupported app mode: {mode!r}")
 
     def _check_app_exists(self, app_id: str) -> bool:
         """Check if an app with the given AppID exists in shell:AppsFolder."""

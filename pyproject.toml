@@ -52,6 +52,7 @@ Issues = "https://github.com/CursorTouch/Windows-MCP/issues"
 
 [project.scripts]
 windows-mcp = "windows_mcp.__main__:main"
+wincli = "windows_mcp.cli:main"
 
 [build-system]
 requires = ["setuptools>=61"]
